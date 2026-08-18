@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>AR เกมปริศนาโครงงานวิทย์ (ม.3)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600;700&display=swap');
+
+        body {
+            font-family: 'Chakra Petch', sans-serif;
+            background-color: #050505;
+            color: #00ffcc;
+            overflow: hidden;
+            touch-action: manipulation;
+        }
+
+        /* Mysterious AR Scanner Effects */
+        .glass-panel {
+            background: rgba(0, 20, 10, 0.65);
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(0, 255, 204, 0.3);
+            box-shadow: 0 0 20px rgba(0, 255, 204, 0.1);
+        }
+
+        .neon-text {
+            text-shadow: 0 0 5px #00ffcc, 0 0 10px #00ffcc;
+        }
+
+        .neon-border {
+            box-shadow: 0 0 10px rgba(0, 255, 204, 0.5), inset 0 0 10px rgba(0, 255, 204, 0.2);
+        }
+
+        .btn-option {
+            transition: all 0.2s ease;
+        }
+        .btn-option:active {
+            transform: scale(0.98);
+        }
+
+        /* Static Grid Background (Fallback for non-camera) */
+        .scanner-bg {
+            background: 
+                linear-gradient(rgba(0, 255, 204, 0.05) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(0, 255, 204, 0.05) 1px, transparent 1px);
+            background-size: 30px 30px;
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            z-index: -1;
+        }
+
+        /* Timer Bar Animation */
+        #timer-bar {
+            transition: width 1s linear, background-color 0.3s;
+        }
+        
+        .correct-ans { background-color: rgba(16, 185, 129, 0.8) !important; border-color: #10b981 !important; color: white !important;}
+        .wrong-ans { background-color: rgba(239, 68, 68, 0.8) !important; border-color: #ef4444 !important; color: white !important; }
+        
+        /* Video background */
+        #camera-stream {
+            position: fixed;
+            top: 0; left: 0;
+            min-width: 100%; min-height: 100%;
+            width: auto; height: auto;
+            object-fit: cover;
+            z-index: -2;
+            opacity: 0; /* Hidden until activated */
+            transition: opacity 1s;
+        }
+    </style>
+</head>
+<body class="antialiased h-screen w-screen flex items-center justify-center relative">
+
+    <!-- AR Camera Background -->
+    <video id="camera-stream" autoplay playsinline muted></video>
+    
+    <!-- Fallback mysterious background if camera is not allowed -->
+    <div id="fallback-bg" class="scanner-bg"></div>
+
+    <!-- Screen 1: Start Menu -->
+    <div id="start-screen" class="glass-panel w-11/12 max-w-md p-8 rounded-2xl flex flex-col items-center justify-center text-center z-10 neon-border">
+        <div class="mb-4">
+            <svg class="w-16 h-16 mx-auto text-[#00ffcc] animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path></svg>
+        </div>
+        <h1 class="text-3xl font-bold text-[#00ffcc] neon-text mb-2">PROJECT: ENIGMA</h1>
+        <p class="text-sm text-[#00ffcc]/80 mb-6 font-mono">การเลือกหัวข้อโครงงานวิทยาศาสตร์ ม.3<br>20 ข้อ | สุ่มคำถาม | จับเวลา</p>
+        
+        <div id="cam-status" class="text-xs text-yellow-400 mb-4 h-4">รอการเชื่อมต่อระบบ AR...</div>
+
+        <button onclick="initGame()" class="w-full bg-[#00ffcc]/20 border-2 border-[#00ffcc] text-[#00ffcc] font-bold py-3 px-6 rounded-lg hover:bg-[#00ffcc]/40 transition duration-300 uppercase tracking-widest">
+            Initiate Scan (เริ่มเกม)
+        </button>
+        <p class="text-xs text-gray-400 mt-4">* ระบบจะขอสิทธิ์เข้าถึงกล้องเพื่อจำลองโหมด AR</p>
+    </div>
+
+    <!-- Screen 2: Gameplay -->
+    <div id="game-screen" class="hidden w-11/12 max-w-lg h-[90vh] flex flex-col z-10">
+        
+        <!-- Header HUD -->
+        <div class="glass-panel rounded-xl p-4 mb-4 flex justify-between items-center border border-[#00ffcc]/50">
+            <div>
+                <p class="text-xs text-[#00ffcc]/70">ANOMALY DETECTED</p>
+                <p class="text-xl font-bold text-[#00ffcc]">ข้อ <span id="q-number">1</span>/20</p>
+            </div>
+            <div class="text-right">
+                <p class="text-xs text-[#00ffcc]/70">DATA GATHERED</p>
+                <p class="text-xl font-bold text-[#00ffcc]"><span id="score">0</span> PTS</p>
+            </div>
+        </div>
+
+        <!-- Timer -->
+        <div class="w-full bg-gray-900 rounded-full h-3 mb-4 border border-[#00ffcc]/30 overflow-hidden relative">
+            <div id="timer-bar" class="bg-[#00ffcc] h-3 rounded-full" style="width: 100%"></div>
+            <div id="timer-text" class="absolute inset-0 flex items-center justify-center text-[10px] font-bold text-white shadow-md">15s</div>
+        </div>
+
+        <!-- Question Area -->
+        <div class="glass-panel rounded-2xl p-6 mb-4 flex-grow flex items-center border border-[#00ffcc]/50 relative overflow-hidden">
+            <div class="absolute top-0 right-0 p-2 opacity-20">
+                <svg class="w-12 h-12" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"></path></svg>
+            </div>
+            <h2 id="question-text" class="text-lg md:text-xl font-medium text-white relative z-10 leading-relaxed">
+                กำลังโหลดข้อมูลคำถาม...
+            </h2>
+        </div>
+
+        <!-- Options Area -->
+        <div id="options-container" class="grid grid-cols-1 gap-3 pb-4">
+            <!-- Options will be injected here via JS -->
+        </div>
+    </div>
+
+    <!-- Screen 3: End Screen -->
+    <div id="end-screen" class="hidden glass-panel w-11/12 max-w-md p-8 rounded-2xl flex flex-col items-center justify-center text-center z-10 neon-border">
+        <h2 class="text-2xl font-bold text-white mb-2">SCAN COMPLETE</h2>
+        <p class="text-[#00ffcc] mb-6">ข้อมูลที่รวบรวมได้สำเร็จ</p>
+        
+        <div class="w-32 h-32 rounded-full border-4 border-[#00ffcc] flex items-center justify-center mb-6 shadow-[0_0_20px_rgba(0,255,204,0.5)]">
+            <p class="text-4xl font-bold text-white"><span id="final-score">0</span><span class="text-xl text-[#00ffcc]/70">/20</span></p>
+        </div>
+
+        <p id="evaluation-text" class="text-lg mb-8 text-white"></p>
+
+        <button onclick="resetGame()" class="w-full bg-[#00ffcc] text-black font-bold py-3 px-6 rounded-lg hover:bg-white transition duration-300 uppercase tracking-widest shadow-[0_0_15px_rgba(0,255,204,0.6)]">
+            Restart Scan (เล่นใหม่)
+        </button>
+    </div>
+
+    <script>
+        // Database of 20 Questions
+        const questionData = [
+            { q: "ข้อใดควรคำนึงเป็นอันดับแรกในการเลือกหัวข้อโครงงานวิทยาศาสตร์", correct: "ความสนใจของผู้ทำ", wrong: ["งบประมาณที่ใช้", "ระยะเวลาที่กำหนด", "จำนวนสมาชิกในกลุ่ม"] },
+            { q: "การเลือกหัวข้อที่ตรงกับความสนใจของผู้ทำ จะส่งผลอย่างไร", correct: "มีความมุ่งมั่นและสนุกกับการทำโครงงาน", wrong: ["ทำงานได้รวดเร็วขึ้นเสมอ", "ใช้งบประมาณน้อยลง", "ได้คะแนนเต็มทุกครั้ง"] },
+            { q: "หากผู้ทำไม่มีความรู้เกี่ยวกับหัวข้อที่เลือกเลย ควรทำอย่างไร", correct: "เลือกหัวข้อที่สามารถเรียนรู้เพิ่มเติมได้", wrong: ["เลิกทำโครงงานทันที", "คัดลอกผลงานผู้อื่น", "ให้เพื่อนทำแทนทั้งหมด"] },
+            { q: "ข้อใดเป็นการพิจารณาความเป็นไปได้ของโครงงาน", correct: "ทำได้จริงตามเวลา สถานที่ และวิธีการ", wrong: ["หัวข้อกำลังเป็นกระแส", "เลือกหัวข้อที่ยากที่สุด", "เลือกหัวข้อที่มีข้อมูลมากที่สุดเท่านั้น"] },
+            { q: "ข้อใดเกี่ยวข้องกับทรัพยากรและงบประมาณ", correct: "วัสดุ อุปกรณ์ และงบประมาณเพียงพอ", wrong: ["ความปลอดภัยของผู้ทำ", "ความพร้อมของสมาชิก", "ความคิดสร้างสรรค์ของหัวข้อ"] },
+            { q: "หากโครงงานต้องใช้สารเคมีอันตราย ผู้ทำควรคำนึงถึงเรื่องใดมากที่สุด", correct: "ความปลอดภัย", wrong: ["ความแปลกใหม่", "ความนิยมของหัวข้อ", "ความสวยงามของรายงาน"] },
+            { q: "โครงงานที่ดีควรให้ประโยชน์ในลักษณะใด", correct: "ให้ความรู้ใหม่หรือช่วยแก้ปัญหาได้", wrong: ["ให้ความบันเทิงเท่านั้น", "ใช้อุปกรณ์ราคาแพง", "มีรูปเล่มสวยงาม"] },
+            { q: "ข้อใดแสดงถึงความแปลกใหม่ของโครงงาน", correct: "มีแนวคิดใหม่หรือพัฒนาต่อยอดจากเดิม", wrong: ["ทำซ้ำจากงานเดิมทุกขั้นตอน", "ใช้วัสดุราคาแพง", "ใช้เวลาทำนานที่สุด"] },
+            { q: "การกำหนดขอบเขตของการศึกษาควรเป็นอย่างไร", correct: "แคบและชัดเจน สามารถศึกษาจบได้", wrong: ["กว้างที่สุด", "เปลี่ยนไปเรื่อย ๆ", "ไม่จำเป็นต้องกำหนด"] },
+            { q: "แหล่งข้อมูลที่ดีควรมีลักษณะอย่างไร", correct: "น่าเชื่อถือและค้นคว้าได้ง่าย", wrong: ["เป็นข้อมูลจากการบอกเล่า", "พบในสื่อสังคมออนไลน์เท่านั้น", "เป็นข้อมูลเก่าเสมอ"] },
+            { q: "ความพร้อมของทีมมีผลต่อโครงงานอย่างไร", correct: "ทำให้ทำงานร่วมกันได้อย่างมีประสิทธิภาพ", wrong: ["ไม่มีผล", "มีผลเฉพาะหัวหน้ากลุ่ม", "มีผลเฉพาะตอนนำเสนอ"] },
+            { q: "ข้อใดไม่ใช่ข้อควรคำนึงในการเลือกทำโครงงาน", correct: "สีของปกโครงงาน", wrong: ["ความสนใจของผู้ทำ", "ความปลอดภัย", "แหล่งข้อมูล"] },
+            { q: "หากโครงงานใช้งบประมาณสูงเกินไป ควรทำอย่างไร", correct: "ปรับหัวข้อหรือวิธีดำเนินงานให้เหมาะสม", wrong: ["ยืมเงินเพื่อนทั้งหมด", "ยกเลิกทันที", "ใช้อุปกรณ์โดยไม่ขออนุญาต"] },
+            { q: "เหตุใดจึงควรเลือกหัวข้อที่สามารถศึกษาได้ภายในเวลาที่กำหนด", correct: "เพื่อให้ทำงานเสร็จตามแผน", wrong: ["เพื่อให้รายงานหนาขึ้น", "เพื่อให้ใช้เงินมากขึ้น", "เพื่อให้ได้อุปกรณ์ใหม่"] },
+            { q: "ข้อใดเป็นตัวอย่างของแหล่งข้อมูลที่น่าเชื่อถือ", correct: "หนังสือวิชาการและบทความวิจัย", wrong: ["ข่าวลือจากเพื่อน", "ความคิดเห็นที่ไม่มีหลักฐาน", "โพสต์ที่ไม่ระบุแหล่งที่มา"] },
+            { q: "หากสมาชิกในกลุ่มไม่แบ่งหน้าที่กัน จะเกิดผลอย่างไร", correct: "การทำงานไม่มีประสิทธิภาพ", wrong: ["งานเสร็จเร็วขึ้น", "ได้คะแนนเพิ่ม", "ไม่มีผลต่อโครงงาน"] },
+            { q: "ข้อใดแสดงถึงการเลือกหัวข้อที่เหมาะสมที่สุด", correct: "สนใจ ทำได้จริง และปลอดภัย", wrong: ["ยากที่สุดแต่ไม่มีอุปกรณ์", "แปลกใหม่แต่อันตรายมาก", "ใช้งบประมาณเกินที่มี"] },
+            { q: "หากหัวข้อโครงงานซ้ำกับผู้อื่น ควรทำอย่างไร", correct: "เปลี่ยนหรือพัฒนาต่อยอดให้แตกต่าง", wrong: ["คัดลอกทั้งหมด", "เปลี่ยนเฉพาะชื่อเรื่อง", "ใช้เหมือนเดิมทุกอย่าง"] },
+            { q: "ข้อใดเป็นเป้าหมายของการกำหนดขอบเขตการศึกษา", correct: "เพื่อให้สามารถศึกษาจนสรุปผลได้", wrong: ["เพื่อให้หัวข้อซับซ้อนขึ้น", "เพื่อให้ใช้เวลามากขึ้น", "เพื่อให้รายงานยาวขึ้น"] },
+            { q: "หากต้องเลือกหัวข้อโครงงานที่ดีที่สุด ควรพิจารณาสิ่งใด", correct: "ความสนใจ ความรู้ ความเป็นไปได้ ความปลอดภัย ทรัพยากร ประโยชน์ และปัจจัยอื่น ๆ ร่วมกัน", wrong: ["เพียงความสนใจของผู้ทำ", "เพียงงบประมาณ", "เพียงความแปลกใหม่"] }
+        ];
+
+        // Game State Variables
+        let questions = [];
+        let currentQuestionIndex = 0;
+        let score = 0;
+        let timerInterval;
+        const TIME_LIMIT = 15; // 15 seconds per question
+        let timeLeft = TIME_LIMIT;
+        let isAnswering = false;
+        let arActive = false;
+
+        // DOM Elements
+        const startScreen = document.getElementById('start-screen');
+        const gameScreen = document.getElementById('game-screen');
+        const endScreen = document.getElementById('end-screen');
+        const qNumberEl = document.getElementById('q-number');
+        const scoreEl = document.getElementById('score');
+        const questionTextEl = document.getElementById('question-text');
+        const optionsContainer = document.getElementById('options-container');
+        const timerBar = document.getElementById('timer-bar');
+        const timerText = document.getElementById('timer-text');
+        const camStatus = document.getElementById('cam-status');
+        const cameraStream = document.getElementById('camera-stream');
+
+        // Setup AR Camera
+        async function startARCamera() {
+            try {
+                const constraints = { 
+                    video: { facingMode: "environment" } // Prefer back camera
+                };
+                const stream = await navigator.mediaDevices.getUserMedia(constraints);
+                cameraStream.srcObject = stream;
+                cameraStream.style.opacity = 1; // Fade in camera
+                arActive = true;
+                console.log("AR Camera initialized");
+            } catch (err) {
+                console.warn("Camera access denied or unavailable. Running in simulation mode.", err);
+                camStatus.innerText = "ไม่สามารถเปิดกล้องได้ - เล่นในโหมดจำลอง";
+                camStatus.className = "text-xs text-red-400 mb-4 h-4";
+            }
+        }
+
+        // Initialize and Start Game
+        async function initGame() {
+            camStatus.innerText = "กำลังเปิดระบบเซนเซอร์...";
+            await startARCamera();
+            
+            // Prepare Deck
+            resetGameState();
+            
+            startScreen.classList.add('hidden');
+            gameScreen.classList.remove('hidden');
+            
+            loadQuestion();
+        }
+
+        // Shuffle utility
+        function shuffleArray(array) {
+            for (let i = array.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [array[i], array[j]] = [array[j], array[i]];
+            }
+            return array;
+        }
+
+        function resetGameState() {
+            score = 0;
+            currentQuestionIndex = 0;
+            scoreEl.innerText = score;
+            
+            // Format and Shuffle Questions
+            questions = questionData.map(q => {
+                let opts = [
+                    { text: q.correct, isCorrect: true },
+                    { text: q.wrong[0], isCorrect: false },
+                    { text: q.wrong[1], isCorrect: false },
+                    { text: q.wrong[2], isCorrect: false }
+                ];
+                return {
+                    question: q.q,
+                    options: shuffleArray(opts)
+                };
+            });
+            questions = shuffleArray(questions); // Shuffle the 20 questions
+        }
+
+        function loadQuestion() {
+            if (currentQuestionIndex >= questions.length) {
+                return finishGame();
+            }
+
+            isAnswering = false;
+            const currentQ = questions[currentQuestionIndex];
+            
+            // Update HUD
+            qNumberEl.innerText = currentQuestionIndex + 1;
+            questionTextEl.innerText = currentQ.question;
+            
+            // Generate Option Buttons
+            optionsContainer.innerHTML = '';
+            currentQ.options.forEach((opt, index) => {
+                const btn = document.createElement('button');
+                btn.className = 'btn-option w-full text-left bg-black/40 border border-[#00ffcc]/30 text-white rounded-lg p-4 font-medium hover:bg-[#00ffcc]/20 transition duration-200';
+                btn.innerText = opt.text;
+                btn.onclick = () => selectOption(btn, opt.isCorrect);
+                optionsContainer.appendChild(btn);
+            });
+
+            // Start Timer
+            startTimer();
+        }
+
+        function startTimer() {
+            timeLeft = TIME_LIMIT;
+            updateTimerUI();
+            
+            clearInterval(timerInterval);
+            timerInterval = setInterval(() => {
+                timeLeft -= 0.1;
+                updateTimerUI();
+                
+                if (timeLeft <= 0) {
+                    clearInterval(timerInterval);
+                    handleTimeOut();
+                }
+            }, 100);
+        }
+
+        function updateTimerUI() {
+            const percentage = Math.max(0, (timeLeft / TIME_LIMIT) * 100);
+            timerBar.style.width = `${percentage}%`;
+            timerText.innerText = `${Math.ceil(timeLeft)}s`;
+
+            // Color changing based on time
+            if (percentage > 50) {
+                timerBar.style.backgroundColor = '#00ffcc'; // Green/Cyan
+            } else if (percentage > 20) {
+                timerBar.style.backgroundColor = '#fbbf24'; // Yellow
+            } else {
+                timerBar.style.backgroundColor = '#ef4444'; // Red
+            }
+        }
+
+        function selectOption(btnElement, isCorrect) {
+            if (isAnswering) return; // Prevent multiple clicks
+            isAnswering = true;
+            clearInterval(timerInterval);
+
+            // Highlight chosen answer
+            if (isCorrect) {
+                btnElement.classList.add('correct-ans');
+                score++;
+                scoreEl.innerText = score;
+            } else {
+                btnElement.classList.add('wrong-ans');
+                // Highlight the correct one
+                highlightCorrectAnswer();
+            }
+
+            // Move to next question after delay
+            setTimeout(() => {
+                currentQuestionIndex++;
+                loadQuestion();
+            }, 1500);
+        }
+
+        function handleTimeOut() {
+            if (isAnswering) return;
+            isAnswering = true;
+            
+            highlightCorrectAnswer();
+            
+            setTimeout(() => {
+                currentQuestionIndex++;
+                loadQuestion();
+            }, 1500);
+        }
+
+        function highlightCorrectAnswer() {
+            const currentQ = questions[currentQuestionIndex];
+            const buttons = optionsContainer.children;
+            for (let i = 0; i < buttons.length; i++) {
+                if (currentQ.options[i].isCorrect) {
+                    buttons[i].classList.add('correct-ans');
+                    buttons[i].classList.remove('bg-black/40', 'border-[#00ffcc]/30');
+                }
+            }
+        }
+
+        function finishGame() {
+            gameScreen.classList.add('hidden');
+            endScreen.classList.remove('hidden');
+            
+            document.getElementById('final-score').innerText = score;
+            
+            const evalText = document.getElementById('evaluation-text');
+            if (score >= 18) {
+                evalText.innerHTML = "ยอดเยี่ยมมาก!<br>คุณคือนักวิทยาศาสตร์ระดับหัวกะทิ";
+                evalText.className = "text-lg mb-8 text-[#00ffcc]";
+            } else if (score >= 14) {
+                evalText.innerHTML = "เก่งมาก!<br>ข้อมูลของคุณแม่นยำและเชื่อถือได้";
+                evalText.className = "text-lg mb-8 text-green-400";
+            } else if (score >= 10) {
+                evalText.innerHTML = "ผ่านเกณฑ์พื้นฐาน<br>ค้นคว้าเพิ่มเติมอีกนิดจะสมบูรณ์แบบ";
+                evalText.className = "text-lg mb-8 text-yellow-400";
+            } else {
+                evalText.innerHTML = "ระบบล้มเหลว!<br>ต้องกลับไปทบทวนพื้นฐานอย่างเร่งด่วน";
+                evalText.className = "text-lg mb-8 text-red-400";
+            }
+            
+            // Note: Keep camera active for replay, unless they close the browser.
+        }
+
+        function resetGame() {
+            endScreen.classList.add('hidden');
+            initGame();
+        }
+
+    </script>
+</body>
+</html>
